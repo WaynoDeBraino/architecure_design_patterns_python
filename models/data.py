@@ -152,3 +152,12 @@ class MacrosQuery:
     height_cm: float
     activity: str
     goal: str
+
+
+# What the macros adapter returns, in the app's own words.
+@dataclass
+class MacrosTargets:
+    activity: str
+    bmr: float
+    tdee: float
+    daily_targets: dict

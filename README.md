@@ -59,12 +59,15 @@ graph TB
     getCal -->|reads| a4[activities.json]
     postUser -->|writes| user1[user.json]
         stats -->|reads| requests[Requests in singleton/requests.py]
-    targets -->|reads| user2[user.json]
-    targets -->|reads| logs4[logs.json]
-    targets -->|reads| a5[activities.json]
-    targets --> bands[LIFESTYLE_ACTIVITY in models/const.py]
-    bands --> names[ACTIVITY_FOR_API in models/const.py]
-    names -->|calls| macros[Macros API]
+    targets -->|calls| facade[facades/targets.py]
+    facade -->|reads| user2[user.json]
+    facade -->|reads| logs4[logs.json]
+    facade -->|reads| a5[activities.json]
+    facade --> bands[LIFESTYLE_ACTIVITY in models/const.py]
+    facade -->|calls| adapter[adapters/macros.py]
+    adapter --> names[ACTIVITY_FOR_API in adapters/macros.py]
+    adapter -->|calls| macros[Macros API]
+    facade -->|creates records| factories
         logger -->|updates| requests
         postAct -->|reads| a6[activities.json]
     postLog -->|reads| logs5[logs.json]
@@ -83,7 +86,7 @@ Ten activities in `data/activities.json` each have calories burned per 60 minute
 
 `data/user.json` holds one profile: age, gender, weight, height, and a goal of `lose`, `maintain`, or `gain`. Saving again replaces that profile.
 
-`GET /targets` sums the calories burned in the requested period and scales that total to a week (a day is multiplied by 7, a month by 7/30). It compares the weekly total with `LIFESTYLE_ACTIVITY` in `app.py` and picks the highest lifestyle whose minimum the user has reached. That level is sent to the public macros calculator, which returns daily calories, protein, carbohydrates, and fat.
+`GET /targets` sums the calories burned in the requested period and scales that total to a week (a day is multiplied by 7, a month by 7/30). It compares the weekly total with `LIFESTYLE_ACTIVITY` in `models/const.py` and picks the highest lifestyle whose minimum the user has reached. The route calls `facades/targets.py`, which sends that level to the public macros calculator through the adapter in `adapters/macros.py`. The calculator returns daily calories, protein, carbohydrates, and fat.
 
 | Lifestyle in this app | Value sent to the calculator |
 |---|---|

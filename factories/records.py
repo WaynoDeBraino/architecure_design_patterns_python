@@ -10,6 +10,7 @@ from models.data import (
     LogResponse,
     LogRow,
     MacrosQuery,
+    MacrosTargets,
     PeriodRequest,
     RequestStatsResponse,
     TargetsResponse,
@@ -159,18 +160,16 @@ def create_user_profile_response(incoming):
     )
 
 
-def create_targets_response(
-    period, calories_burned, weekly_calories, level, activity, payload
-):
+def create_targets_response(period, calories_burned, weekly_calories, level, result):
     return TargetsResponse(
         period=period,
         calories_burned=calories_burned,
         weekly_calories=weekly_calories,
         activity_level=level.value.replace("_", " "),
-        activity=activity,
-        daily_targets=payload.get("daily_targets"),
-        bmr=payload.get("bmr"),
-        tdee=payload.get("tdee"),
+        activity=result.activity,
+        daily_targets=result.daily_targets,
+        bmr=result.bmr,
+        tdee=result.tdee,
     )
 
 
@@ -194,4 +193,13 @@ def create_macros_query(age, gender, weight_kg, height_cm, activity, goal):
         height_cm=height_cm,
         activity=activity,
         goal=goal,
+    )
+
+
+def create_macros_targets(activity, bmr, tdee, daily_targets):
+    return MacrosTargets(
+        activity=activity,
+        bmr=bmr,
+        tdee=tdee,
+        daily_targets=daily_targets,
     )
