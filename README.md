@@ -23,7 +23,7 @@ This is the as-is picture. Update it when a refactor moves a responsibility out 
 ```mermaid
 graph TB
     client[HTTP client]
-        logger[decorators/request_log.py]
+    logger[decorators/request_log.py]
 
     subgraph Handlers
         getAct[GET activities]
@@ -48,36 +48,24 @@ graph TB
     postUser ~~~ stats
     stats ~~~ targets
 
-    getAct -->|reads| a1[activities.json]
-    postAct -->|writes| a2[activities.json]
-    postLog -->|reads| a3[activities.json]
-    postLog -->|writes| logs1[logs.json]
-    postLog -->|writes| notes1[notices.json]
-    undo -->|writes| logs2[logs.json]
-    getNotes -->|reads| notes2[notices.json]
-    getCal -->|reads| logs3[logs.json]
-    getCal -->|reads| a4[activities.json]
-    postUser -->|writes| user1[user.json]
-        stats -->|reads| requests[Requests in singleton/requests.py]
-    targets -->|calls| facade[facades/targets.py]
-    facade -->|reads| user2[user.json]
-    facade -->|reads| logs4[logs.json]
-    facade -->|reads| a5[activities.json]
-    facade --> bands[LIFESTYLE_ACTIVITY in models/const.py]
-    facade -->|calls| adapter[adapters/macros.py]
-    adapter --> names[ACTIVITY_FOR_API in adapters/macros.py]
-    adapter -->|calls| macros[Macros API]
-    facade -->|creates records| factories
-        logger -->|updates| requests
-        postAct -->|reads| a6[activities.json]
-    postLog -->|reads| logs5[logs.json]
-    postLog -->|reads| notes3[notices.json]
-    undo -->|reads| logs6[logs.json]
+    stats -->|reads| requests[Requests in singleton/requests.py]
+    logger -->|updates| requests
+    targets -->|uses| bands[LIFESTYLE_ACTIVITY in models/const.py]
     Handlers -->|create records| factories[factories/records.py]
     getCal -->|assembles with| builder[builders/calories_response.py]
     factories --> data[models/data.py]
     builder --> data
     data --> enums[models/enums.py]
+
+    Handlers -->|read, write, ask for targets| facade[facades/data_target.py]
+    facade -->|records| dbAdapter[adapters/database.py]
+    facade -->|targets| macrosAdapter[adapters/macros.py]
+    dbAdapter -->|reads and writes| a1[activities.json]
+    dbAdapter -->|reads and writes| logs1[logs.json]
+    dbAdapter -->|reads and writes| notes1[notices.json]
+    dbAdapter -->|reads and writes| user1[user.json]
+    macrosAdapter --> names[ACTIVITY_FOR_API in adapters/macros.py]
+    macrosAdapter -->|calls| macros[Macros API]
 ```
 
 ## What it does
@@ -86,7 +74,7 @@ Ten activities in `data/activities.json` each have calories burned per 60 minute
 
 `data/user.json` holds one profile: age, gender, weight, height, and a goal of `lose`, `maintain`, or `gain`. Saving again replaces that profile.
 
-`GET /targets` sums the calories burned in the requested period and scales that total to a week (a day is multiplied by 7, a month by 7/30). It compares the weekly total with `LIFESTYLE_ACTIVITY` in `models/const.py` and picks the highest lifestyle whose minimum the user has reached. The route calls `facades/targets.py`, which sends that level to the public macros calculator through the adapter in `adapters/macros.py`. The calculator returns daily calories, protein, carbohydrates, and fat.
+`GET /targets` sums the calories burned in the requested period and scales that total to a week (a day is multiplied by 7, a month by 7/30). It compares the weekly total with `LIFESTYLE_ACTIVITY` in `models/const.py` and picks the highest lifestyle whose minimum the user has reached. The route reads the profile, logs and activities through the data facade in `facades/data_target.py`, which passes the file access to the database adapter in `adapters/database.py`. The facade also passes that level to the public macros calculator through the adapter in `adapters/macros.py`. The calculator returns daily calories, protein, carbohydrates, and fat.
 
 | Lifestyle in this app | Value sent to the calculator |
 |---|---|
