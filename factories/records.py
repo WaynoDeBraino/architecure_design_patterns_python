@@ -115,11 +115,11 @@ def create_notice_records(rows):
 def create_user_records(row):
     return [
         UserRecord(
-            age=row["age"],
-            gender=row["gender"],
-            weight_kg=row["weight_kg"],
-            height_cm=row["height_cm"],
-            goal=row["goal"],
+            age=row.get("age"),
+            gender=row.get("gender"),
+            weight_kg=row.get("weight_kg"),
+            height_cm=row.get("height_cm"),
+            goal=row.get("goal"),
         )
     ]
 
