@@ -1,5 +1,4 @@
 from dataclasses import asdict
-from datetime import datetime, timedelta
 
 from flask import Flask, jsonify, request
 
@@ -8,29 +7,26 @@ from builders.calories_response import CaloriesResponseBuilder
 from decorators.request_log import request_log
 from facades.data_target import DataTargetFacade
 from factories.records import (
-    burned_calories,
-    create_activity_logged,
     create_activity_record,
     create_activity_request,
     create_activity_response,
-    create_calories_log,
     create_error,
     create_log_request,
     create_log_response,
-    create_log_row,
     create_period_request,
     create_request_stats_response,
     create_targets_response,
     create_user_profile_response,
     create_user_request,
-    create_weekly_goal_reached,
 )
-from models.const import CAL_PER_HOUR, LIFESTYLE_ACTIVITY, MIN_CAL_PER_WEEK
-from models.enums import ActivityLevel, Gender, Period
+from models.const import CAL_PER_HOUR, WEEKLY_GOAL_CALORIES
+from models.enums import Gender
+from rules.service import BusinessRulesService
 from singleton.requests import Requests
 
 app = Flask(__name__)
 data = DataTargetFacade()
+business_rules = BusinessRulesService()
 
 
 def fail(message, status):
@@ -63,57 +59,27 @@ def log_activity():
 
     incoming = create_log_request(activity_type, minutes)
 
-    activity_records = data.get_activities()
-
-    found = None
-    for row in activity_records:
-        if row.name == incoming.type:
-            found = row
-            break
-
-    if found is None:
+    logged = business_rules.log_session(
+        data.get_activities(),
+        data.get_logs(),
+        data.get_notices(),
+        incoming.type,
+        incoming.minutes,
+    )
+    if logged is None:
         return fail("unknown activity", 400)
 
-    calories = burned_calories(found.calories_per_60_min, incoming.minutes)
+    data.save_logs(logged.logs)
+    print("saved", logged.entry, "burned", logged.calories)
+    data.save_notices(logged.notices)
 
-    log_records = data.get_logs()
-
-    entry = create_log_row(
-        incoming.type, incoming.minutes, datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+    response = create_log_response(
+        logged.entry,
+        logged.calories,
+        logged.week_total,
+        WEEKLY_GOAL_CALORIES,
+        logged.goal_reached,
     )
-    log_records.append(entry)
-
-    data.save_logs(log_records)
-
-    print("saved", entry, "burned", calories)
-
-    week_start = datetime.now() - timedelta(days=7)
-    week_total = 0
-    for item in log_records:
-        when = datetime.strptime(item.logged_at, "%Y-%m-%dT%H:%M:%S")
-        if when < week_start or when > datetime.now():
-            continue
-        per_hour = None
-        for row in activity_records:
-            if row.name == item.type:
-                per_hour = row.calories_per_60_min
-                break
-        if per_hour is None:
-            continue
-        week_total = week_total + burned_calories(per_hour, float(item.minutes))
-
-    notice_records = data.get_notices()
-
-    notice_records.append(
-        create_activity_logged(entry.type, entry.minutes, calories, entry.logged_at)
-    )
-    if week_total >= 500:
-        notice_records.append(create_weekly_goal_reached(week_total, entry.logged_at))
-        print("weekly goal reached", week_total)
-
-    data.save_notices(notice_records)
-
-    response = create_log_response(entry, calories, week_total, 500, week_total >= 500)
     return jsonify(asdict(response)), 201
 
 
@@ -121,15 +87,13 @@ def log_activity():
 @request_log
 def undo_log():
     print("undo last log")
-    log_records = data.get_logs()
-
-    if len(log_records) == 0:
+    undone = business_rules.undo_last(data.get_logs())
+    if undone is None:
         return fail("nothing to undo", 400)
 
-    removed = log_records.pop()
-    data.save_logs(log_records)
-    print("undid", removed)
-    return jsonify(asdict(removed)), 200
+    data.save_logs(undone.logs)
+    print("undid", undone.removed)
+    return jsonify(asdict(undone.removed)), 200
 
 
 @app.route("/notices", methods=["GET"])
@@ -213,46 +177,20 @@ def add_activity():
 def calories():
     print("got a calories request", request.args)
     incoming = create_period_request(request.args.get("period"))
-    now = datetime.now()
-
-    if incoming.period == Period.DAY:
-        start = now - timedelta(days=1)
-    elif incoming.period == Period.WEEK:
-        start = now - timedelta(days=7)
-    elif incoming.period == Period.MONTH:
-        start = now - timedelta(days=30)
-    else:
+    window = business_rules.resolve_period_window(incoming.period)
+    if window is None:
         return fail("period must be day, week or month", 400)
 
-    log_records = data.get_logs()
-
-    activity_records = data.get_activities()
-
-    total = 0
-    matched = []
-    for item in log_records:
-        when = datetime.strptime(item.logged_at, "%Y-%m-%dT%H:%M:%S")
-        if when < start or when > now:
-            continue
-
-        per_hour = None
-        for row in activity_records:
-            if row.name == item.type:
-                per_hour = row.calories_per_60_min
-                break
-
-        if per_hour is None:
-            print("skipping unknown activity", item.type)
-            continue
-
-        burned = burned_calories(per_hour, float(item.minutes))
-        total = total + burned
-        matched.append(
-            create_calories_log(item.type, item.minutes, item.logged_at, burned)
-        )
+    total, matched = business_rules.sum_burned_calories(
+        data.get_activities(),
+        data.get_logs(),
+        window.start,
+        window.end,
+        announce_unknown=True,
+    )
 
     builder = CaloriesResponseBuilder()
-    builder.set_window(incoming.period, start, now)
+    builder.set_window(incoming.period, window.start, window.end)
     builder.add_totals(total, len(matched))
     builder.add_logs(matched)
     return jsonify(builder.get_result().to_dict())
@@ -315,15 +253,8 @@ def save_user():
 def daily_targets():
     print("got a targets request", request.args)
     incoming = create_period_request(request.args.get("period"))
-    now = datetime.now()
-
-    if incoming.period == Period.DAY:
-        start = now - timedelta(days=1)
-    elif incoming.period == Period.WEEK:
-        start = now - timedelta(days=7)
-    elif incoming.period == Period.MONTH:
-        start = now - timedelta(days=30)
-    else:
+    window = business_rules.resolve_period_window(incoming.period)
+    if window is None:
         return fail("period must be day, week or month", 400)
 
     user = data.get_user()
@@ -342,39 +273,15 @@ def daily_targets():
     if user.gender not in (Gender.MALE, Gender.FEMALE):
         return fail("saved user gender is not supported", 400)
 
-    log_records = data.get_logs()
-    activity_records = data.get_activities()
-
-    total = 0
-    for item in log_records:
-        when = datetime.strptime(item.logged_at, "%Y-%m-%dT%H:%M:%S")
-        if when < start or when > now:
-            continue
-
-        per_hour = None
-        for row in activity_records:
-            if row.name == item.type:
-                per_hour = row.calories_per_60_min
-                break
-
-        if per_hour is None:
-            print("skipping unknown activity", item.type)
-            continue
-
-        total = total + burned_calories(per_hour, float(item.minutes))
-
-    if incoming.period == Period.DAY:
-        weekly_calories = total * 7
-    elif incoming.period == Period.WEEK:
-        weekly_calories = total
-    else:
-        weekly_calories = int(round(total * 7 / 30))
-
-    level = ActivityLevel.NOT_ACTIVE
-    for name in ActivityLevel:
-        band = LIFESTYLE_ACTIVITY[name][Gender(user.gender)]
-        if weekly_calories >= band[MIN_CAL_PER_WEEK]:
-            level = name
+    total, _ = business_rules.sum_burned_calories(
+        data.get_activities(),
+        data.get_logs(),
+        window.start,
+        window.end,
+        announce_unknown=True,
+    )
+    weekly_calories = business_rules.scale_weekly_calories(window.period, total)
+    level = business_rules.choose_lifestyle(weekly_calories, user.gender)
 
     try:
         result = data.get_targets(user, level)

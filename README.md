@@ -50,7 +50,13 @@ graph TB
 
     stats -->|reads| requests[Requests in singleton/requests.py]
     logger -->|updates| requests
-    targets -->|uses| bands[LIFESTYLE_ACTIVITY in models/const.py]
+    postLog -->|calls| service[BusinessRulesService in rules/service.py]
+    undo -->|calls| service
+    getCal -->|calls| service
+    targets -->|calls| service
+    service -->|selects| strategies[Day, Week and Month strategies in rules/strategies.py]
+    service -->|runs| commands[LogSessionCommand and UndoLogCommand in rules/commands.py]
+    service -->|uses| bands[LIFESTYLE_ACTIVITY in models/const.py]
     Handlers -->|create records| factories[factories/records.py]
     getCal -->|assembles with| builder[builders/calories_response.py]
     factories --> data[models/data.py]
