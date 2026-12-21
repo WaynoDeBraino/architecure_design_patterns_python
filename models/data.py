@@ -1,4 +1,5 @@
 from dataclasses import asdict, dataclass
+from datetime import datetime
 
 
 # Requests: what a route reads.
@@ -161,3 +162,11 @@ class MacrosTargets:
     bmr: float
     tdee: float
     daily_targets: dict
+
+
+# What a period strategy answers: the period and its time window.
+@dataclass
+class PeriodWindow:
+    period: str
+    start: datetime
+    end: datetime
