@@ -1,6 +1,8 @@
 from models.enums import ActivityLevel, Gender
 
 CAL_PER_HOUR = "calories_per_60_min"
+TIME_FORMAT = "%Y-%m-%dT%H:%M:%S"
+WEEKLY_GOAL_CALORIES = 500
 MIN_CAL_PER_WEEK = "min_calories_per_week"
 MAX_CAL_PER_WEEK = "max_calories_per_week"
 

@@ -1,4 +1,4 @@
-from models.const import CAL_PER_HOUR
+from models.const import CAL_PER_HOUR, WEEKLY_GOAL_CALORIES
 from models.data import (
     ActivityLogged,
     ActivityRecord,
@@ -85,7 +85,7 @@ def create_weekly_goal_reached(calories, at):
     return WeeklyGoalReached(
         event="weekly_goal_reached",
         calories=calories,
-        goal=500,
+        goal=WEEKLY_GOAL_CALORIES,
         at=at,
     )
 

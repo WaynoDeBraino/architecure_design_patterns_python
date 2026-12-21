@@ -170,3 +170,32 @@ class PeriodWindow:
     period: str
     start: datetime
     end: datetime
+
+
+# What the log command returns: the new row and both lists, ready to be written.
+@dataclass
+class LoggedSession:
+    entry: LogRow
+    calories: int
+    week_total: int
+    logs: list
+    notices: list
+    goal_reached: bool
+
+
+# What the undo command returns: the removed row and the shorter list.
+@dataclass
+class UndoneLog:
+    removed: LogRow
+    logs: list
+
+
+# The two answers of build_notices: the notices to add, under or past the goal.
+@dataclass
+class UnderGoal:
+    notices: list
+
+
+@dataclass
+class GoalReached:
+    notices: list

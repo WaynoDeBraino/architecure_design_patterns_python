@@ -1,5 +1,4 @@
 from dataclasses import asdict
-from datetime import datetime, timedelta
 
 from flask import Flask, jsonify, request
 
@@ -8,23 +7,19 @@ from builders.calories_response import CaloriesResponseBuilder
 from decorators.request_log import request_log
 from facades.data_target import DataTargetFacade
 from factories.records import (
-    burned_calories,
-    create_activity_logged,
     create_activity_record,
     create_activity_request,
     create_activity_response,
     create_error,
     create_log_request,
     create_log_response,
-    create_log_row,
     create_period_request,
     create_request_stats_response,
     create_targets_response,
     create_user_profile_response,
     create_user_request,
-    create_weekly_goal_reached,
 )
-from models.const import CAL_PER_HOUR
+from models.const import CAL_PER_HOUR, WEEKLY_GOAL_CALORIES
 from models.enums import Gender
 from rules.service import BusinessRulesService
 from singleton.requests import Requests
@@ -64,57 +59,27 @@ def log_activity():
 
     incoming = create_log_request(activity_type, minutes)
 
-    activity_records = data.get_activities()
-
-    found = None
-    for row in activity_records:
-        if row.name == incoming.type:
-            found = row
-            break
-
-    if found is None:
+    logged = business_rules.log_session(
+        data.get_activities(),
+        data.get_logs(),
+        data.get_notices(),
+        incoming.type,
+        incoming.minutes,
+    )
+    if logged is None:
         return fail("unknown activity", 400)
 
-    calories = burned_calories(found.calories_per_60_min, incoming.minutes)
+    data.save_logs(logged.logs)
+    print("saved", logged.entry, "burned", logged.calories)
+    data.save_notices(logged.notices)
 
-    log_records = data.get_logs()
-
-    entry = create_log_row(
-        incoming.type, incoming.minutes, datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+    response = create_log_response(
+        logged.entry,
+        logged.calories,
+        logged.week_total,
+        WEEKLY_GOAL_CALORIES,
+        logged.goal_reached,
     )
-    log_records.append(entry)
-
-    data.save_logs(log_records)
-
-    print("saved", entry, "burned", calories)
-
-    week_start = datetime.now() - timedelta(days=7)
-    week_total = 0
-    for item in log_records:
-        when = datetime.strptime(item.logged_at, "%Y-%m-%dT%H:%M:%S")
-        if when < week_start or when > datetime.now():
-            continue
-        per_hour = None
-        for row in activity_records:
-            if row.name == item.type:
-                per_hour = row.calories_per_60_min
-                break
-        if per_hour is None:
-            continue
-        week_total = week_total + burned_calories(per_hour, float(item.minutes))
-
-    notice_records = data.get_notices()
-
-    notice_records.append(
-        create_activity_logged(entry.type, entry.minutes, calories, entry.logged_at)
-    )
-    if week_total >= 500:
-        notice_records.append(create_weekly_goal_reached(week_total, entry.logged_at))
-        print("weekly goal reached", week_total)
-
-    data.save_notices(notice_records)
-
-    response = create_log_response(entry, calories, week_total, 500, week_total >= 500)
     return jsonify(asdict(response)), 201
 
 
@@ -122,15 +87,13 @@ def log_activity():
 @request_log
 def undo_log():
     print("undo last log")
-    log_records = data.get_logs()
-
-    if len(log_records) == 0:
+    undone = business_rules.undo_last(data.get_logs())
+    if undone is None:
         return fail("nothing to undo", 400)
 
-    removed = log_records.pop()
-    data.save_logs(log_records)
-    print("undid", removed)
-    return jsonify(asdict(removed)), 200
+    data.save_logs(undone.logs)
+    print("undid", undone.removed)
+    return jsonify(asdict(undone.removed)), 200
 
 
 @app.route("/notices", methods=["GET"])
